@@ -1,0 +1,103 @@
+services:
+  ottergs_redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - ottergs-net
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    command: [ "redis-server", "--appendonly", "yes" ]
+  ottergs_postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    shm_size: 128mb
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    networks:
+      - ottergs-net
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-ottergs}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-ottergs_secret}
+      - POSTGRES_DB=${POSTGRES_DB:-ottergs}
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  ottergs_mongo:
+    image: mongo:8.3
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27017:27017"
+    networks:
+      - ottergs-net
+    volumes:
+      - mongo-data:/data/db
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-ottergs}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-ottergs_secret}
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+  ottergs_etcd:
+    image: quay.io/coreos/etcd:v3.7.5
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:2379:2379"
+    networks:
+      - ottergs-net
+    volumes:
+      - etcd-data:/etcd-data
+    command:
+      - etcd
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://0.0.0.0:2379
+    healthcheck:
+      test: [ "CMD", "etcdctl", "endpoint", "health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  ottergs_nats:
+    image: nats:2.15.4-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4222:4222"
+      - "127.0.0.1:8222:8222"
+    networks:
+      - ottergs-net
+    volumes:
+      - nats-data:/data
+    command: [ "-js", "-sd", "/data", "-m", "8222" ]
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8222/healthz || exit 1" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  redis-data:
+  postgres-data:
+  mongo-data:
+  etcd-data:
+  nats-data:
+networks:
+  ottergs-net:
+    driver: bridge
